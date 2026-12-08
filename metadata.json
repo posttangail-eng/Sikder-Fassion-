@@ -1,0 +1,6 @@
+{
+  "name": "শিশির — উইন্টার কালেকশন",
+  "description": "শীতের প্রিমিয়াম পোশাকের ল্যান্ডিং সাইট যেখানে ক্রেতার প্রতিটি অর্ডার সরাসরি বিক্রেতার ইমেইলে পৌঁছে যায়।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,107 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'bdraselsikder@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'price', 'originalPrice', 'image']) &&
+        data.keys().hasOnly(['id', 'name', 'category', 'price', 'originalPrice', 'image', 'colorName', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.category in ['jacket', 'knitwear', 'shawl'] &&
+        data.price is number && data.price >= 50 && data.price <= 200000 &&
+        data.originalPrice is number && data.originalPrice >= data.price && data.originalPrice <= 300000 &&
+        data.image is string && data.image.size() >= 1 && data.image.size() <= 500 &&
+        (!('colorName' in data) || (data.colorName is string && data.colorName.size() <= 60)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['orderId', 'customerName', 'phone', 'address', 'deliveryZone', 'total', 'createdAt']) &&
+        data.keys().hasOnly(['orderId', 'customerName', 'phone', 'address', 'deliveryZone', 'total', 'createdAt']) &&
+        isValidId(data.orderId) &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 11 && data.phone.size() <= 16 &&
+        data.address is string && data.address.size() >= 6 && data.address.size() <= 300 &&
+        data.deliveryZone in ['dhaka', 'outside'] &&
+        data.total is number && data.total >= 50 && data.total <= 2000000 &&
+        data.createdAt is timestamp;
+    }
+
+    // Connection test document for startup SDK verification
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin registry locked against client tampering
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid && request.auth.token.email_verified == true;
+      allow list, create, update, delete: if false;
+    }
+
+    // Storefront catalog: public read, verified owner-only write
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isAdmin() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().id == productId &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isAdmin() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'originalPrice', 'image', 'colorName', 'updatedAt']) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Customer orders: strict PII isolation — owner-only access
+    match /orders/{orderId} {
+      allow get: if isAdmin() && isValidId(orderId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().orderId == orderId &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['address', 'deliveryZone', 'total']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+  }
+}
